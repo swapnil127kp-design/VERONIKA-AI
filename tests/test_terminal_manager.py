@@ -21,7 +21,7 @@ class TestTerminalManager(unittest.TestCase):
 
     def setUp(self):
         """Set up test fixtures."""
-        self.manager = TerminalManager(timeout=10)
+        self.manager = TerminalManager(default_timeout=10)
         self.output_lines = []
         self.error_lines = []
 
@@ -224,7 +224,7 @@ class TestTerminalManagerIntegration(unittest.TestCase):
 
     def setUp(self):
         """Set up test fixtures."""
-        self.manager = TerminalManager(timeout=30)
+        self.manager = TerminalManager(default_timeout=30)
 
     def tearDown(self):
         """Clean up after tests."""
