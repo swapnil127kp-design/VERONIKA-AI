@@ -5,7 +5,7 @@ Password hashing, JWT tokens, user management
 import hashlib
 import secrets
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 import uuid
 import jwt
@@ -94,8 +94,8 @@ class TokenManager:
             'user_id': user_id,
             'device_id': device_id,
             'type': 'access',
-            'iat': datetime.utcnow(),
-            'exp': datetime.utcnow() + timedelta(minutes=self.access_token_expiry_minutes),
+            'iat': datetime.now(timezone.utc),
+            'exp': datetime.now(timezone.utc) + timedelta(minutes=self.access_token_expiry_minutes),
             'jti': secrets.token_urlsafe(16),  # Unique token ID for revocation
         }
 
@@ -121,8 +121,8 @@ class TokenManager:
             'user_id': user_id,
             'device_id': device_id,
             'type': 'refresh',
-            'iat': datetime.utcnow(),
-            'exp': datetime.utcnow() + timedelta(days=self.refresh_token_expiry_days),
+            'iat': datetime.now(timezone.utc),
+            'exp': datetime.now(timezone.utc) + timedelta(days=self.refresh_token_expiry_days),
             'jti': secrets.token_urlsafe(16),
         }
 
@@ -427,6 +427,16 @@ class DeviceRepository:
         )
         return True
 
+    def get_by_id(self, device_id: int) -> Optional[Device]:
+        """Get device by ID."""
+        row = self.db.query_one(
+            "SELECT * FROM devices WHERE id = ?",
+            (device_id,)
+        )
+        if not row:
+            return None
+        return self._row_to_device(row)
+
     @staticmethod
     def _row_to_device(row) -> Device:
         """Convert database row to Device object."""
@@ -439,4 +449,122 @@ class DeviceRepository:
             last_seen=datetime.fromisoformat(row['last_seen']) if row['last_seen'] else None,
             is_active=row['is_active'],
             created_at=datetime.fromisoformat(row['created_at']) if row['created_at'] else None,
+        )
+
+
+class SessionRepository:
+    """Data access layer for sessions."""
+
+    def __init__(self, db_manager):
+        """Initialize with database manager."""
+        self.db = db_manager
+
+    def create(self, session: Session) -> Session:
+        """Create new session."""
+        cursor = self.db.execute(
+            """
+            INSERT INTO sessions (user_id, device_id, session_token, refresh_token, expires_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (session.user_id, session.device_id, session.session_token, session.refresh_token, session.expires_at)
+        )
+        session.id = cursor.lastrowid
+        session.created_at = datetime.now(timezone.utc)
+        return session
+
+    def get_by_token(self, token: str) -> Optional[Session]:
+        """Get session by token."""
+        row = self.db.query_one(
+            "SELECT * FROM sessions WHERE session_token = ? AND is_active = 1",
+            (token,)
+        )
+        if not row:
+            return None
+        return self._row_to_session(row)
+
+    def invalidate(self, session_id: int) -> bool:
+        """Invalidate session (logout)."""
+        self.db.execute(
+            "UPDATE sessions SET is_active = 0 WHERE id = ?",
+            (session_id,)
+        )
+        return True
+
+    @staticmethod
+    def _row_to_session(row) -> Session:
+        """Convert database row to Session object."""
+        return Session(
+            id=row['id'],
+            user_id=row['user_id'],
+            device_id=row['device_id'],
+            session_token=row['session_token'],
+            refresh_token=row['refresh_token'],
+            expires_at=datetime.fromisoformat(row['expires_at']) if row['expires_at'] else None,
+            is_active=row['is_active'],
+            created_at=datetime.fromisoformat(row['created_at']) if row['created_at'] else None,
+        )
+
+
+class AuditLogRepository:
+    """Data access layer for audit logs."""
+
+    def __init__(self, db_manager):
+        """Initialize with database manager."""
+        self.db = db_manager
+
+    def log(self, user_id: Optional[int], action: str, resource: Optional[str],
+            result: str, ip_address: Optional[str], details: Optional[str] = None):
+        """Create audit log entry."""
+        log = AuditLog(
+            user_id=user_id,
+            action=action,
+            resource=resource,
+            result=result,
+            ip_address=ip_address,
+            details=details,
+            timestamp=datetime.now(timezone.utc)
+        )
+        self.db.execute(
+            """
+            INSERT INTO audit_logs (user_id, action, resource, result, ip_address, details, timestamp)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (log.user_id, log.action, log.resource, log.result, log.ip_address, log.details, log.timestamp)
+        )
+        return log
+
+    def get_by_user(self, user_id: int, limit: int = 50, offset: int = 0) -> list[AuditLog]:
+        """Get audit logs for user."""
+        rows = self.db.query(
+            """
+            SELECT * FROM audit_logs WHERE user_id = ?
+            ORDER BY timestamp DESC LIMIT ? OFFSET ?
+            """,
+            (user_id, limit, offset)
+        )
+        return [self._row_to_audit_log(row) for row in rows]
+
+    def get_by_action(self, action: str, limit: int = 50) -> list[AuditLog]:
+        """Get audit logs by action type."""
+        rows = self.db.query(
+            """
+            SELECT * FROM audit_logs WHERE action = ?
+            ORDER BY timestamp DESC LIMIT ?
+            """,
+            (action, limit)
+        )
+        return [self._row_to_audit_log(row) for row in rows]
+
+    @staticmethod
+    def _row_to_audit_log(row) -> AuditLog:
+        """Convert database row to AuditLog object."""
+        return AuditLog(
+            id=row['id'],
+            user_id=row['user_id'],
+            action=row['action'],
+            resource=row['resource'],
+            details=row['details'],
+            result=row['result'],
+            ip_address=row['ip_address'],
+            timestamp=datetime.fromisoformat(row['timestamp']) if row['timestamp'] else None,
         )
