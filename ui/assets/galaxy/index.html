@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VERONIKA — Living Neural Galaxy</title>
+  <style>
+    :root {
+      --bg: #05070d;
+      --panel: rgba(10, 15, 28, 0.84);
+      --border: rgba(255, 170, 48, 0.35);
+      --accent: #ffaa30;
+      --accent2: #00d2ff;
+      --text: #eef3ff;
+      --muted: #8ea0bf;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at center, #0a1122 0%, #05070d 72%);
+      color: var(--text); font-family: "Segoe UI", system-ui, sans-serif;
+    }
+    #stage-3d, #stage-2d {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+    }
+    #stage-2d { display: none; }
+    .hud {
+      position: fixed; z-index: 20; pointer-events: auto;
+      background: var(--panel); border: 1px solid var(--border);
+      backdrop-filter: blur(10px); border-radius: 10px;
+      padding: 10px 14px; font-size: 12px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+    #hud-top {
+      top: 14px; left: 14px; right: 14px;
+      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .brand {
+      font-weight: 700; letter-spacing: 2px; color: var(--accent);
+      text-transform: uppercase; font-size: 13px;
+    }
+    .pill {
+      padding: 3px 9px; border-radius: 999px; font-size: 11px;
+      border: 1px solid var(--border); color: var(--accent2);
+      background: rgba(0, 210, 255, 0.08);
+    }
+    .pill.live { border-color: #00e676; color: #00e676; }
+    .pill.warn { border-color: #ff5252; color: #ff8a80; }
+    input[type="text"], select, button {
+      background: rgba(15, 23, 42, 0.9); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 9px; font-size: 12px;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--accent2); }
+    button.active { background: rgba(0, 210, 255, 0.22); border-color: var(--accent2); }
+
+    #hud-timeline {
+      left: 14px; bottom: 14px; width: 320px; max-height: 230px; overflow-y: auto;
+    }
+    #hud-details {
+      right: 14px; top: 76px; width: 300px; max-height: 360px; overflow-y: auto; display: none;
+    }
+    #hud-holo {
+      right: 14px; bottom: 14px; width: 280px;
+    }
+    .holo-preview {
+      position: relative; width: 100%; height: 140px; margin-top: 8px;
+      border-radius: 6px; overflow: hidden; background: #02040a;
+      display: none; border: 1px solid var(--border);
+    }
+    .holo-preview.visible { display: block; }
+    .holo-preview video, .holo-preview canvas {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; transform: scaleX(-1);
+    }
+    #context-menu {
+      position: fixed; z-index: 40; display: none; min-width: 170px;
+      background: #0d1528; border: 1px solid var(--accent2); border-radius: 8px;
+      padding: 4px; box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    }
+    #context-menu button {
+      display: block; width: 100%; text-align: left; border: none; background: transparent;
+      padding: 6px 10px; border-radius: 4px;
+    }
+    #context-menu button:hover { background: rgba(0, 210, 255, 0.18); }
+    .event-row { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    .event-stage { color: var(--accent); font-weight: 600; font-size: 11px; }
+    .muted { color: var(--muted); }
+    h4 { color: var(--accent); margin-bottom: 6px; font-size: 12px; letter-spacing: 1px; }
+  </style>
+</head>
+<body>
+  <div id="stage-3d"></div>
+  <canvas id="stage-2d"></canvas>
+
+  <div id="hud-top" class="hud">
+    <span class="brand">VERONIKA · NEURAL GALAXY</span>
+    <span id="pill-state" class="pill">STATE: IDLE</span>
+    <span id="pill-mode" class="pill">MODE: DEFAULT</span>
+    <span id="pill-ws" class="pill warn">WS: CONNECTING</span>
+    <input id="search-box" type="text" placeholder="Search nodes / projects / tasks..." />
+    <select id="type-filter">
+      <option value="">All Node Types</option>
+      <option value="PROJECT">PROJECT</option>
+      <option value="FILE">FILE</option>
+      <option value="TASK">TASK</option>
+      <option value="AGENT">AGENT</option>
+      <option value="MODEL">MODEL</option>
+      <option value="AUTOMATION">AUTOMATION</option>
+      <option value="MEMORY">MEMORY</option>
+      <option value="BUSINESS">BUSINESS</option>
+      <option value="DEVICE">DEVICE</option>
+    </select>
+    <button id="btn-refresh">Sync Graph</button>
+    <button id="btn-reset">Reset Cam</button>
+    <button id="btn-2d">2D Fallback</button>
+    <button id="btn-reduced">Reduced Motion</button>
+  </div>
+
+  <div id="hud-details" class="hud">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h4 id="detail-title">NODE DETAILS</h4>
+      <button id="btn-close-detail" style="padding:2px 6px;">✕</button>
+    </div>
+    <div id="detail-body"></div>
+  </div>
+
+  <div id="hud-timeline" class="hud">
+    <h4>ACTIVITY TIMELINE</h4>
+    <div id="timeline-list" class="muted">Waiting for verified backend events...</div>
+  </div>
+
+  <div id="hud-holo" class="hud">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h4>H.O.L.O HANDS</h4>
+      <span id="holo-cam-badge" class="pill">CAMERA OFF</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+      <button id="btn-holo-toggle">Hands ON</button>
+      <button id="btn-holo-reset">Reset Layout</button>
+      <button id="btn-holo-effects" class="active">Effects ON</button>
+      <button id="btn-holo-debug">Debug OFF</button>
+      <button id="btn-holo-retry">Retry Cam</button>
+    </div>
+    <div style="margin-top:8px;display:flex;align-items:center;gap:8px;">
+      <label class="muted" for="holo-brightness">Brightness</label>
+      <input id="holo-brightness" type="range" min="40" max="160" value="100" style="flex:1;" />
+      <label class="muted" for="holo-sensitivity">Sens</label>
+      <input id="holo-sensitivity" type="range" min="5" max="20" value="10" style="width:60px;" />
+    </div>
+    <div id="holo-status" class="muted" style="margin-top:6px;">Mouse/keyboard fallback always active.</div>
+    <div id="holo-preview" class="holo-preview">
+      <video id="holo-video" muted playsinline></video>
+      <canvas id="holo-overlay" width="280" height="140"></canvas>
+    </div>
+  </div>
+
+  <div id="context-menu">
+    <button data-act="focus">Focus Neighborhood</button>
+    <button data-act="details">Inspect Details</button>
+    <button data-act="grid">Arrange Grid</button>
+    <button data-act="reset">Reset Overview</button>
+  </div>
+
+  <script>window.__VERONIKA_WS_PORT__ = "__ORB_WS_PORT__";</script>
+  <script src="/galaxy/vendor/three.min.js"></script>
+  <script src="/galaxy/holo_hands.js"></script>
+  <script src="/galaxy/galaxy.js"></script>
+</body>
+</html>

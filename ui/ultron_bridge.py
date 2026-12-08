@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ORB_HTML = os.path.join(_HERE, "assets", "ultron", "index.html")
+GALAXY_DIR = os.path.join(_HERE, "assets", "galaxy")
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -47,15 +48,19 @@ _PERSONA_TO_ORB = {
     "exam_mentor": "EXAM_MENTOR",
 }
 
-# VERONIKA UI states -> orb states
+# VERONIKA UI states -> orb states (all 9 directive states supported)
 _STATE_MAP = {
     "idle": "IDLE",
     "listening": "LISTENING",
+    "thinking": "THINKING",
     "processing": "THINKING",
-    "executing": "THINKING",
+    "executing": "WORKING",
+    "working": "WORKING",
+    "waiting_approval": "WAITING_APPROVAL",
+    "syncing": "SYNCING",
     "speaking": "SPEAKING",
-    "error": "IDLE",
-    "disconnected": "IDLE",
+    "error": "ERROR",
+    "disconnected": "DISCONNECTED",
 }
 
 
@@ -384,30 +389,83 @@ class OrbWebSocketServer:
 
 class _OrbPageHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        # Map request path to filesystem path
-        if self.path in ("/", "/index.html"):
+        import urllib.parse
+
+        parsed = urllib.parse.urlparse(self.path)
+        req_path = parsed.path
+
+        # Galaxy JSON API endpoints (real SQLite-backed graph & activity)
+        if req_path == "/api/galaxy/snapshot":
+            from ai.galaxy.graph_manager import GraphManager
+            qs = urllib.parse.parse_qs(parsed.query)
+            cluster = qs.get("cluster", [None])[0]
+            types = qs.get("types", [None])[0]
+            node_types = [t for t in types.split(",") if t] if types else None
+            self._send_json(GraphManager().get_snapshot(node_types=node_types, cluster=cluster))
+            return
+        if req_path == "/api/galaxy/activity":
+            from ai.galaxy.activity_events import ActivityEventBus
+            self._send_json({"events": ActivityEventBus().recent(limit=50)})
+            return
+        if req_path == "/api/galaxy/query":
+            from ai.galaxy.graph_query import GraphQueryEngine
+            qs = urllib.parse.parse_qs(parsed.query)
+            q_text = qs.get("q", [""])[0]
+            self._send_json(GraphQueryEngine().query_natural_language(q_text))
+            return
+
+        # Map request path to filesystem path (with traversal guard)
+        if req_path in ("/", "/index.html"):
             file_path = ORB_HTML
             content_type = "text/html; charset=utf-8"
-        elif self.path.startswith("/_next/"):
-            # Serve Next.js static assets
-            ultron_dir = os.path.dirname(ORB_HTML)
-            file_path = os.path.join(ultron_dir, self.path.lstrip("/"))
-            # Infer content type from extension
-            if file_path.endswith(".js"):
-                content_type = "application/javascript"
-            elif file_path.endswith(".css"):
-                content_type = "text/css"
-            elif file_path.endswith(".json"):
-                content_type = "application/json"
-            elif file_path.endswith(".wasm"):
-                content_type = "application/wasm"
-            else:
-                content_type = "application/octet-stream"
+        elif req_path in ("/galaxy", "/galaxy/", "/galaxy/index.html"):
+            file_path = os.path.join(GALAXY_DIR, "index.html")
+            content_type = "text/html; charset=utf-8"
+        elif req_path.startswith("/galaxy/"):
+            rel = os.path.normpath(req_path[len("/galaxy/"):]).lstrip("\\/")
+            candidate = os.path.abspath(os.path.join(GALAXY_DIR, rel))
+            if not candidate.startswith(os.path.abspath(GALAXY_DIR)):
+                self.send_error(403, "Forbidden")
+                return
+            file_path = candidate
+            content_type = self._infer_content_type(file_path)
+        elif req_path.startswith("/_next/"):
+            ultron_dir = os.path.abspath(os.path.dirname(ORB_HTML))
+            rel = os.path.normpath(req_path.lstrip("/"))
+            candidate = os.path.abspath(os.path.join(ultron_dir, rel))
+            if not candidate.startswith(ultron_dir):
+                self.send_error(403, "Forbidden")
+                return
+            file_path = candidate
+            content_type = self._infer_content_type(file_path)
         else:
             self.send_error(404, "Not Found")
             return
 
         self._serve_file(file_path, content_type)
+
+    @staticmethod
+    def _infer_content_type(file_path: str) -> str:
+        if file_path.endswith(".js"):
+            return "application/javascript; charset=utf-8"
+        if file_path.endswith(".css"):
+            return "text/css; charset=utf-8"
+        if file_path.endswith(".json"):
+            return "application/json; charset=utf-8"
+        if file_path.endswith(".wasm"):
+            return "application/wasm"
+        if file_path.endswith(".html"):
+            return "text/html; charset=utf-8"
+        return "application/octet-stream"
+
+    def _send_json(self, payload: dict, status_code: int = 200):
+        data = json.dumps(payload).encode("utf-8")
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
 
     def _serve_file(self, path: str, content_type: str):
         if not os.path.exists(path):
@@ -611,12 +669,16 @@ class UltronBridge:
     def orb_url(self) -> str:
         return self._http.url
 
+    @property
+    def galaxy_url(self) -> str:
+        return f"{self._http.url}galaxy"
+
     def start(self):
         self._ws.start()
         self._http.start()
         if self._audio:
             self._audio.start()
-        logger.info("Ultron bridge started (orb at %s)", self.orb_url)
+        logger.info("Ultron bridge started (orb at %s, galaxy at %s)", self.orb_url, self.galaxy_url)
 
     def stop(self):
         if self._audio:
@@ -630,15 +692,39 @@ class UltronBridge:
         import webbrowser
         webbrowser.open(self.orb_url)
 
+    def open_galaxy(self):
+        """Open the Living Neural Galaxy UI in the system default browser."""
+        import webbrowser
+        webbrowser.open(self.galaxy_url)
+
     # -- state / mode push ----------------------------------------
 
     def set_state(self, state: str):
-        """Map a VERONIKA UI state and push it to the orb."""
+        """Map a VERONIKA UI state and push both legacy and structured events."""
         mapped = _STATE_MAP.get(str(state).lower(), "IDLE")
         if mapped == self._state:
             return
         self._state = mapped
         self._ws.broadcast({"type": "state", "value": mapped})
+        self._ws.broadcast({"type": "assistant.state", "value": mapped})
+
+    def emit_task_event(self, task_id: str, status: str, summary: str = "", progress: float = 0.0):
+        self._ws.broadcast({
+            "type": "assistant.task",
+            "task_id": task_id,
+            "status": status,
+            "summary": summary,
+            "progress": progress,
+        })
+
+    def emit_error_event(self, message: str):
+        self._ws.broadcast({"type": "assistant.error", "message": message})
+
+    def emit_activity_event(self, event: dict):
+        self._ws.broadcast({"type": "galaxy.activity", "event": event})
+
+    def emit_connection_event(self, connected: bool, provider: str = ""):
+        self._ws.broadcast({"type": "assistant.connection", "connected": connected, "provider": provider})
 
     def set_mode(self, mode_or_persona: str):
         """Set the orb color mode (FRIDAY / GIRLFRIEND / ULTRON)."""

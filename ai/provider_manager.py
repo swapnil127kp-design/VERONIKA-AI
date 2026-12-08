@@ -1236,6 +1236,33 @@ class ProviderManager:
             except Exception:
                 pass
 
+    def switch_brain(self, target: str) -> Tuple[bool, str]:
+        """Hot-swap the active AI provider/brain by name or alias without resetting identity/memory."""
+        aliases = {
+            "gemini": "google",
+            "google": "google",
+            "groq": "groq",
+            "llama": "groq",
+            "omniroute": "omniroute",
+            "deepseek": "omniroute",
+            "qwen": "omniroute",
+            "openrouter": "openrouter",
+            "ollama": "ollama",
+            "openai": "openai",
+            "gpt": "openai",
+        }
+        key = aliases.get((target or "").strip().lower(), (target or "").strip().lower())
+        prov = self._providers.get(key)
+        if prov is None:
+            return False, f"Unknown AI brain '{target}'. Available: {', '.join(self._providers.keys())}."
+        if self.free_only and getattr(prov, "cost_tier", "paid") == "paid":
+            return False, f"'{prov.get_name()}' requires paid access and free-only mode is enabled."
+        status = prov.get_status()
+        if status != ProviderStatus.AVAILABLE:
+            return False, f"'{prov.get_name()}' is currently {status.value}."
+        self.set_provider(key)
+        return True, f"VERONIKA AI brain switched to {prov.get_name()} (memory and persona preserved)."
+
     # -- Action parsing (unchanged) --------------------------------------
 
     def parse_action(self, response_text: str) -> Optional[Dict[str, Any]]:

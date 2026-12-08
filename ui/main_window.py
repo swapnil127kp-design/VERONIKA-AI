@@ -260,6 +260,12 @@ class MainWindow(QMainWindow):
         )
         # Ctrl+M: Cycle persona mode
         QShortcut(QKeySequence("Ctrl+M"), self).activated.connect(self._cycle_persona)
+        # Ctrl+G: Open Living Neural Galaxy 3D UI
+        QShortcut(QKeySequence("Ctrl+G"), self).activated.connect(self._open_galaxy)
+
+    def _open_galaxy(self):
+        if self.orb_bridge:
+            self.orb_bridge.open_galaxy()
 
     def _setup_tray(self):
         self.tray.show_window.connect(self._show_from_tray)

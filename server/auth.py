@@ -1,15 +1,26 @@
 """
-VERONIKA — User Authentication Models
-Password hashing, JWT tokens, user management
+VERONIKA — Authentication
+=========================
+Two auth layers live here:
+
+1. User authentication (Phase 9): PBKDF2 password hashing, JWT access/refresh
+   tokens, and User/Device/Session/AuditLog repositories.
+2. Legacy phone-sync authentication: the HMAC master-token ``SyncAuth`` used by
+   ``server/sync_server.py`` and the desktop Settings window. It is preserved
+   unchanged so existing devices keep working alongside the new JWT API.
 """
 import hashlib
+import hmac
 import secrets
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Optional, Tuple
 import uuid
 import jwt
 import logging
+
+from app.config import config
 
 logger = logging.getLogger(__name__)
 
@@ -233,8 +244,13 @@ class Session:
     created_at: Optional[datetime] = None
 
     def is_expired(self) -> bool:
-        """Check if session has expired."""
-        return self.expires_at is not None and datetime.utcnow() > self.expires_at
+        """Check if session has expired (timezone-aware safe)."""
+        if self.expires_at is None:
+            return False
+        expires_at = self.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) > expires_at
 
     def to_dict(self) -> dict:
         """Convert to dictionary (excluding tokens)."""
@@ -568,3 +584,134 @@ class AuditLogRepository:
             ip_address=row['ip_address'],
             timestamp=datetime.fromisoformat(row['timestamp']) if row['timestamp'] else None,
         )
+
+
+# ============================================================================
+# Legacy phone-sync authentication (preserved — do not remove)
+# Used by server/sync_server.py and ui/settings_window.py
+# ============================================================================
+
+TOKEN_TTL_SECONDS = 30 * 24 * 3600  # 30 days
+_SERVICE = "veronika_ai"
+_ACCOUNT = "sync_master_token"
+
+
+class SyncAuth:
+    """Manages the master sync token and HMAC-signed access tokens."""
+
+    def __init__(self):
+        self._master_token: Optional[str] = None
+
+    # -- master token ---------------------------------------------
+
+    @property
+    def master_token(self) -> str:
+        if self._master_token:
+            return self._master_token
+
+        # 1) keyring
+        try:
+            import keyring
+            stored = keyring.get_password(_SERVICE, _ACCOUNT)
+            if stored:
+                self._master_token = stored
+                return stored
+        except Exception:
+            pass
+
+        # 2) legacy config-file token: migrate to keyring and scrub plaintext
+        stored = config.get("sync", "master_token", "")
+        if stored:
+            self._master_token = stored
+            try:
+                import keyring
+                keyring.set_password(_SERVICE, _ACCOUNT, stored)
+            except Exception:
+                logger.warning(
+                    "Keyring unavailable; legacy sync token kept in memory for "
+                    "this session only and will rotate on next restart"
+                )
+            config.set("sync", "master_token", "")
+            config.save()
+            logger.info("Migrated sync master token from config file to keyring")
+            return stored
+
+        # 3) generate a fresh one (keyring-only persistence; never written to
+        #    the config file in plaintext)
+        token = secrets.token_urlsafe(32)
+        self._master_token = token
+        try:
+            import keyring
+            keyring.set_password(_SERVICE, _ACCOUNT, token)
+        except Exception:
+            logger.warning(
+                "Keyring unavailable; sync master token is session-only and "
+                "will rotate on next restart (not written to config file)"
+            )
+        logger.info("Generated new sync master token")
+        return token
+
+    def rotate_token(self) -> str:
+        """Invalidate the old token and issue a new one."""
+        self._master_token = None
+        try:
+            import keyring
+            keyring.delete_password(_SERVICE, _ACCOUNT)
+        except Exception:
+            pass
+        config.set("sync", "master_token", "")
+        config.save()
+        return self.master_token
+
+    # -- access tokens --------------------------------------------
+
+    def _sign(self, payload: str) -> str:
+        return hmac.new(
+            self.master_token.encode("utf-8"),
+            payload.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def issue_access_token(self, device_name: str = "") -> Tuple[str, int]:
+        """Create an HMAC-signed access token. Returns (token, expires_at)."""
+        nonce = secrets.token_hex(8)
+        expires = int(time.time()) + TOKEN_TTL_SECONDS
+        payload = f"{expires}.{nonce}.{device_name}"
+        return f"{payload}.{self._sign(payload)}", expires
+
+    def verify_access_token(self, token: str) -> bool:
+        """Validate an access token's signature and expiry."""
+        if not token or token.count(".") != 3:
+            return False
+        try:
+            expires_str, nonce, device, signature = token.split(".", 3)
+            expires = int(expires_str)
+        except ValueError:
+            return False
+        if time.time() > expires:
+            return False
+        payload = f"{expires_str}.{nonce}.{device}"
+        expected = self._sign(payload)
+        return hmac.compare_digest(expected, signature)
+
+    def verify_master_token(self, token: str) -> bool:
+        if not token:
+            return False
+        expected = self.master_token
+        if not expected:
+            # Never accept tokens when no master token is configured.
+            return False
+        return hmac.compare_digest(expected, token)
+
+    def authenticate(self, token: str) -> Tuple[bool, str]:
+        """Accept either the master token or a valid access token.
+
+        Returns (ok, kind) where kind is 'master', 'access', or 'invalid'.
+        """
+        if not token:
+            return False, "invalid"
+        if token.count(".") == 3 and self.verify_access_token(token):
+            return True, "access"
+        if self.verify_master_token(token):
+            return True, "master"
+        return False, "invalid"

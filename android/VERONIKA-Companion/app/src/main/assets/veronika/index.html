@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VERONIKA Companion</title>
+  <style>
+    :root { --accent: #00d2ff; --bg: #070b14; --card: #101728; --text: #eef3ff; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; padding: 12px; }
+    .card { background: var(--card); border: 1px solid rgba(0,210,255,0.28); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select, button { background: #0a1020; color: var(--text); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+    button { cursor: pointer; font-weight: 600; }
+    h2 { color: var(--accent); font-size: 15px; margin-bottom: 8px; letter-spacing: 1px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+    .list-item { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.07); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="card row" style="justify-content:space-between;">
+    <strong style="color:var(--accent);letter-spacing:2px;">V.E.R.O.N.I.K.A. MOBILE</strong>
+    <select id="mode-select">
+      <option value="FRIDAY">FRIDAY (#00D2FF)</option>
+      <option value="COMPANION">COMPANION (#FF007F)</option>
+      <option value="ULTRON">ULTRON (#FF1A1A)</option>
+    </select>
+  </div>
+
+  <div class="card" id="login-card">
+    <h2>OWNER SYNC LOGIN</h2>
+    <div class="row">
+      <input id="srv-url" value="http://10.0.2.2:8000" placeholder="Sync Server URL" />
+      <input id="email" placeholder="Owner Email" />
+      <input id="pass" type="password" placeholder="Password" />
+      <button id="btn-login">Connect Device</button>
+    </div>
+    <div id="auth-status" style="margin-top:6px;font-size:12px;color:#93c5fd;">Not connected</div>
+  </div>
+
+  <div class="tabs">
+    <button onclick="showTab('chat')">Chat</button>
+    <button onclick="showTab('memory')">Shared Memory</button>
+    <button onclick="showTab('tasks')">Tasks & PC Remote</button>
+    <button onclick="showTab('galaxy')">Neural Galaxy</button>
+  </div>
+
+  <div id="tab-chat" class="card">
+    <h2>CONVERSATION</h2>
+    <div id="chat-log" style="max-height:220px;overflow-y:auto;margin-bottom:8px;"></div>
+    <div class="row">
+      <input id="chat-input" style="flex:1;" placeholder="Ask VERONIKA (Hindi/Hinglish/English)..." />
+      <button id="btn-voice">🎙 Voice</button>
+      <button id="btn-send">Send</button>
+    </div>
+  </div>
+
+  <div id="tab-memory" class="card" style="display:none;">
+    <h2>SHARED MEMORY</h2>
+    <button onclick="VeronikaNative.syncAll()">Refresh Shared Memory</button>
+    <div id="mem-list"></div>
+  </div>
+
+  <div id="tab-tasks" class="card" style="display:none;">
+    <h2>TASKS & REMOTE PC CONTROL</h2>
+    <div class="row" style="margin-bottom:8px;">
+      <input id="pc-task-title" style="flex:1;" placeholder="Remote PC request (e.g., Check VERONIKA status)" />
+      <button id="btn-pc-task">Request PC Task</button>
+    </div>
+    <div id="task-list"></div>
+  </div>
+
+  <div id="tab-galaxy" class="card" style="display:none;">
+    <h2>RESPONSIVE NEURAL GALAXY</h2>
+    <canvas id="mobile-galaxy" width="340" height="240" style="width:100%;background:#04070e;border-radius:8px;"></canvas>
+  </div>
+
+  <script>
+    const MODE_COLORS = { FRIDAY: "#00d2ff", COMPANION: "#ff007f", ULTRON: "#ff1a1a" };
+    document.getElementById("mode-select").onchange = (e) => {
+      document.documentElement.style.setProperty("--accent", MODE_COLORS[e.target.value] || "#00d2ff");
+    };
+    function showTab(name) {
+      ["chat", "memory", "tasks", "galaxy"].forEach((t) => {
+        document.getElementById("tab-" + t).style.display = t === name ? "block" : "none";
+      });
+    }
+    document.getElementById("btn-login").onclick = () => {
+      if (window.VeronikaNative) {
+        VeronikaNative.login(
+          document.getElementById("srv-url").value,
+          document.getElementById("email").value,
+          document.getElementById("pass").value,
+          "Swapnil-Android"
+        );
+      }
+    };
+    document.getElementById("btn-send").onclick = () => {
+      const txt = document.getElementById("chat-input").value.trim();
+      if (!txt) return;
+      document.getElementById("chat-log").innerHTML += `<div class="list-item"><b>You:</b> ${txt}</div>`;
+      document.getElementById("chat-input").value = "";
+      if (window.VeronikaNative) VeronikaNative.sendChat(txt);
+    };
+    document.getElementById("btn-voice").onclick = () => window.VeronikaNative && VeronikaNative.startVoiceInput();
+    document.getElementById("btn-pc-task").onclick = () => {
+      const title = document.getElementById("pc-task-title").value.trim();
+      if (title && window.VeronikaNative && confirm("Send remote PC task request: " + title + "?")) {
+        VeronikaNative.requestRemotePcTask(title, "Requested from Android companion", true);
+      }
+    };
+    window.onNativeSpeech = (txt) => { document.getElementById("chat-input").value = txt; };
+    window.onAuthResult = (res) => {
+      document.getElementById("auth-status").textContent = res.ok
+        ? `Connected (User #${res.user_id}, Device #${res.device_id})`
+        : `Auth error: ${res.error}`;
+      if (res.ok && window.VeronikaNative) VeronikaNative.syncAll();
+    };
+    window.onFullSync = (data) => {
+      document.getElementById("mem-list").innerHTML = (data.memories || [])
+        .map((m) => `<div class="list-item">[${m.category}] ${m.content}</div>`).join("");
+      document.getElementById("task-list").innerHTML = (data.tasks || [])
+        .map((t) => `<div class="list-item"><b>${t.status}</b>: ${t.title}</div>`).join("");
+    };
+  </script>
+</body>
+</html>

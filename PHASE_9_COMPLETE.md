@@ -1,8 +1,9 @@
 # VERONIKA Phase 9 — COMPLETE ✅
 
 **Completion Time:** 2026-11-23 06:02:53 UTC  
+**Repair & Verification:** 2026-11-23 (dependency fix, legacy auth restored, WS account isolation, Phase 11 sync API, JWT key hardening, migrations 5–9, API + sync tests)  
 **Commits:** 7d29a14 (foundation), 8de85fb (server implementation)  
-**Status:** Deployment-ready backend
+**Status:** Verified locally — deployment-ready after setting `JWT_SECRET_KEY`
 
 ---
 
@@ -16,9 +17,10 @@
 
 ### ✅ Database Layer
 - **DatabaseManager** with schema versioning system
-- **7 migrations** (users, devices, sessions, audit_logs, tasks, memory, conversations)
+- **9 migrations** (users, devices, sessions, audit_logs, tasks, memories, conversations + messages, sync versioning for chat/memory/tasks)
 - Full foreign key support, cascading deletes, indexes on critical columns
 - SQLite with PRAGMA foreign_keys enabled
+- Idempotent initialization and verified cascade deletes (see `tests/test_db_migrations.py`)
 
 ### ✅ FastAPI Sync Server (`server/sync_api.py`)
 - **REST endpoints:**
@@ -35,27 +37,34 @@
 
 - **WebSocket endpoint (`/ws/sync/{device_id}/{access_token}`):**
   - Real-time device-to-device sync
-  - Message routing (device-specific or broadcast)
+  - **Account-isolated routing** — connections are grouped by authenticated `user_id`; a device can never receive another owner's traffic
+  - Device check on connect (must exist, belong to the token owner, and be active)
+  - Message routing (device-specific or broadcast within the same account)
   - Ping/pong keepalive
   - Automatic connection management
 
 - **Features:**
   - Bearer token authentication on all endpoints
+  - Device revocation enforced for already-issued access tokens *and* refresh tokens
   - Comprehensive audit logging (every action tracked with IP, timestamp, user)
   - Client IP extraction
   - Proper error handling with timestamps
-  - WebSocket connection pooling per device
-  - Full CORS-ready
+  - No CORS middleware — native/local clients only; add explicitly before browser use
 
 ### ✅ Testing
-- **45 auth tests** — all passing ✅
+- **45 auth unit tests** — passing
   - PasswordHasher tests (hashing, salt, verification)
   - TokenManager tests (token generation, verification, expiry)
   - User/Device/Session/AuditLog model tests
   - Repository CRUD operations
   - Full auth flow integration test
+- **9 API tests** (`tests/test_sync_api.py`) — registration, login, profile, refresh,
+  revocation invalidating both token types, health, cross-user WS isolation, JWT secret handling
+- **3 migration tests** (`tests/test_db_migrations.py`) — schema v9, idempotency, FK cascade
+- **11 chat/memory/task sync tests** (`tests/test_sync_chat.py`) — two-device visibility,
+  idempotent retries, 409 version conflicts, per-user isolation
 
-**Test results:** 45/45 PASSING
+**Test results:** full suite **556 passed, 2 skipped** (verified 2026-11-23)
 
 ---
 
@@ -175,9 +184,10 @@ wscat -c ws://localhost:8000/ws/sync/1/[access_token_here]
    - Add `slowapi` library for rate limiting
    - Recommend: 100 req/min per IP, 10 login attempts/min
 
-4. **No session revocation tracking**
-   - Add `revoked_tokens` table if needed
-   - Current approach: rely on short access token expiry
+4. **No individual JWT denylist**
+   - Device revocation is enforced on every REST request and refresh
+   - A specific stolen token cannot be killed before its 30-minute expiry;
+     add a `revoked_tokens` (JTI) table if per-token revocation is required
 
 ---
 
@@ -189,10 +199,13 @@ wscat -c ws://localhost:8000/ws/sync/1/[access_token_here]
 - Real-time sync via WebSocket
 - Offline queue + retry logic
 
-### Phase 11 — Cross-Device Integration (2-3 hours)
-- Conflict resolution engine
-- Device revocation
-- Deduplication on sync
+### Phase 11 — Cross-Device Integration 🟡 backend delivered 2026-11-23
+- ✅ Chat sync (`/api/chat`, idempotent `client_message_id`)
+- ✅ Shared memory CRUD (`/api/memory`)
+- ✅ Shared task CRUD (`/api/tasks`)
+- ✅ Optimistic version conflicts (409 + current server state)
+- ✅ Device revocation
+- ⬜ PC/Android clients wired to the API (Phase 10 work)
 
 ### Phase 12 — Vision & Gesture (2-3 hours)
 - MediaPipe gesture recognition (bundled WASM)
@@ -216,13 +229,38 @@ wscat -c ws://localhost:8000/ws/sync/1/[access_token_here]
 ## Verification Checklist
 
 - ✅ Auth tests: 45/45 passing
-- ✅ Database migrations: schema versioning works
-- ✅ FastAPI server: starts without errors
+- ✅ API tests: 7/7 passing (FastAPI endpoints)
+- ✅ Migration tests: 3/3 passing (schema v9)
+- ✅ Full suite: 556 passed, 2 skipped
+- ✅ Database migrations: fresh + idempotent initialization verified
+- ✅ FastAPI server: lifespan + `/health` verified (TestClient)
 - ✅ Token generation: JWT format valid
-- ✅ WebSocket: ConnectionManager thread-safe
+- ✅ Device revocation: access + refresh tokens rejected after revoke
+- ✅ WebSocket: account-isolated routing verified with two users
 - ✅ Audit logging: all endpoints logged
 - ⬜ Load testing: not done (Phase 14)
-- ⬜ Security audit: not done (Phase 14)
+- ⬜ External security audit: not done (Phase 14)
+
+---
+
+## Repair Log — 2026-11-23
+
+Issues found when resuming and re-running the suite:
+
+1. **Missing runtime dependencies** — `PyJWT` and `email-validator` were not in
+   `requirements.txt`, so `server.auth` / `server.sync_api` could not import.
+   Added both (`httpx` added as a test dependency).
+2. **Legacy `SyncAuth` was deleted** by the Phase 9 rewrite. `server/sync_server.py`,
+   `ui/settings_window.py`, and `tests/test_security.py` still depend on it.
+   Restored unchanged after the new JWT classes; both auth layers now coexist.
+3. **Cross-account WebSocket leak** — the old `ConnectionManager` broadcast to
+   every connected device regardless of owner. Re-keyed by `user_id`; added an
+   isolation test with two accounts.
+4. **Revoked devices kept working** — REST and refresh endpoints now verify that
+   the token's device still exists, belongs to the user, and is active.
+5. **Schema/doc mismatch** — docs claimed 7 migrations while code had 4. Added
+   migrations 5–7 (`tasks`, `memories`, `conversations` + `messages`) and tests.
+6. **`Session.is_expired()`** compared naive and aware datetimes; fixed.
 
 ---
 
@@ -233,14 +271,17 @@ wscat -c ws://localhost:8000/ws/sync/1/[access_token_here]
 7d29a14 feat: Phase 9 foundation — authentication models, database migrations, test suite
 ```
 
+*(Repair changes are currently uncommitted — owner controls commits.)*
+
 ---
 
 ## To Resume in Next Session
 
-1. Run `pytest tests/test_auth.py -v` — expect 45/45 passing
-2. Start sync server: `python -m uvicorn server.sync_api:app --host 0.0.0.0 --port 8000`
-3. Proceed to Phase 10 (Android): scaffold Kotlin project with Jetpack Compose
+1. Run `pytest tests/test_auth.py tests/test_sync_api.py tests/test_db_migrations.py -v`
+2. Start sync server: `python -m uvicorn server.sync_api:app --host 127.0.0.1 --port 8000`
+3. Proceed to Phase 10 (Android): scaffold the companion client
 
 ---
 
-**Phase 9 Status: COMPLETE & DEPLOYMENT-READY** ✅
+**Phase 9 Status: COMPLETE, REPAIRED & VERIFIED LOCALLY** ✅
+

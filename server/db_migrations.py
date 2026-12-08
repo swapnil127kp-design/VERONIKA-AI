@@ -134,6 +134,122 @@ class DatabaseManager:
             """,
             down_sql="DROP TABLE IF EXISTS audit_logs;"
         ),
+
+        # Migration 5: Create tasks table (Phase 9/11 shared task sync)
+        DatabaseMigration(
+            version=5,
+            name="create_tasks_table",
+            up_sql="""
+            CREATE TABLE tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                project_id INTEGER,
+                title TEXT NOT NULL,
+                description TEXT,
+                status TEXT DEFAULT 'pending',
+                priority INTEGER DEFAULT 2,
+                due_at TIMESTAMP,
+                completed_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE INDEX idx_tasks_user_status ON tasks(user_id, status);
+            CREATE INDEX idx_tasks_due_at ON tasks(due_at);
+            """,
+            down_sql="DROP TABLE IF EXISTS tasks;"
+        ),
+
+        # Migration 6: Create memories table (Phase 9/11 shared memory sync)
+        DatabaseMigration(
+            version=6,
+            name="create_memories_table",
+            up_sql="""
+            CREATE TABLE memories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                category TEXT NOT NULL,
+                content TEXT NOT NULL,
+                source TEXT,
+                version INTEGER DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+            CREATE INDEX idx_memories_user_category ON memories(user_id, category);
+            CREATE INDEX idx_memories_updated_at ON memories(updated_at);
+            """,
+            down_sql="DROP TABLE IF EXISTS memories;"
+        ),
+
+        # Migration 7: Create conversations + messages tables (shared chat sync)
+        DatabaseMigration(
+            version=7,
+            name="create_conversations_and_messages",
+            up_sql="""
+            CREATE TABLE conversations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                device_id INTEGER,
+                title TEXT,
+                is_archived BOOLEAN DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE SET NULL
+            );
+            CREATE INDEX idx_conversations_user_updated ON conversations(user_id, updated_at);
+            CREATE TABLE messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                device_id INTEGER,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (device_id) REFERENCES devices(id) ON DELETE SET NULL
+            );
+            CREATE INDEX idx_messages_conversation ON messages(conversation_id, created_at);
+            CREATE INDEX idx_messages_user ON messages(user_id);
+            """,
+            down_sql="DROP TABLE IF EXISTS messages; DROP TABLE IF EXISTS conversations;"
+        ),
+
+        # Migration 8: Sync support — optimistic versions + idempotent clients
+        DatabaseMigration(
+            version=8,
+            name="add_sync_versioning",
+            up_sql="""
+            ALTER TABLE conversations ADD COLUMN version INTEGER DEFAULT 1;
+            ALTER TABLE messages ADD COLUMN client_message_id TEXT;
+            CREATE UNIQUE INDEX idx_messages_client_id
+                ON messages(user_id, client_message_id)
+                WHERE client_message_id IS NOT NULL;
+            CREATE INDEX idx_messages_created_at ON messages(created_at);
+            ALTER TABLE memories ADD COLUMN client_memory_id TEXT;
+            CREATE UNIQUE INDEX idx_memories_client_id
+                ON memories(user_id, client_memory_id)
+                WHERE client_memory_id IS NOT NULL;
+            """,
+            down_sql=""
+        ),
+
+        # Migration 9: Task sync — optimistic versions + idempotent clients
+        DatabaseMigration(
+            version=9,
+            name="add_task_sync_versioning",
+            up_sql="""
+            ALTER TABLE tasks ADD COLUMN version INTEGER DEFAULT 1;
+            ALTER TABLE tasks ADD COLUMN client_task_id TEXT;
+            CREATE UNIQUE INDEX idx_tasks_client_id
+                ON tasks(user_id, client_task_id)
+                WHERE client_task_id IS NOT NULL;
+            CREATE INDEX idx_tasks_updated_at ON tasks(updated_at);
+            """,
+            down_sql=""
+        ),
     ]
 
     def __init__(self, db_path: str = "veronika.db"):
