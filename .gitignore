@@ -46,3 +46,6 @@ android/VERONIKA-Companion/local-debug.keystore
 android/VERONIKA-Companion/artifacts/
 android/VERONIKA-Companion/app/build/
 android/VERONIKA-Companion/.gradle/
+
+# Release build outputs (installer/zip assets are uploaded to GitHub Releases)
+artifacts/
