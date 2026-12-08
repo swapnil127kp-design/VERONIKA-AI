@@ -11,6 +11,7 @@ __pycache__/
 dist/
 build/
 *.spec
+!VERONIKA.spec
 .venv/
 venv/
 ENV/
@@ -39,3 +40,9 @@ htmlcov/
 # Voice models (large binaries - see voice/models/README.md for sources)
 voice/models/*
 !voice/models/README.md
+
+# Android local build artifacts (keystore holds a debug signing key)
+android/VERONIKA-Companion/local-debug.keystore
+android/VERONIKA-Companion/artifacts/
+android/VERONIKA-Companion/app/build/
+android/VERONIKA-Companion/.gradle/

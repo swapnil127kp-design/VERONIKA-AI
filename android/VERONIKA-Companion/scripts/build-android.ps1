@@ -31,14 +31,19 @@ if ($LASTEXITCODE -ne 0) { throw 'DEX compilation failed.' }
 $unsigned = Join-Path $buildRoot 'unsigned.apk'
 $compiledRes = Join-Path $buildRoot 'resources.zip'
 & (Join-Path $toolsRoot 'aapt2.exe') compile --dir (Join-Path $projectRoot 'app\src\main\res') -o $compiledRes
-& (Join-Path $toolsRoot 'aapt2.exe') link --manifest (Join-Path $projectRoot 'app\src\main\AndroidManifest.xml') -I $androidJar -A (Join-Path $projectRoot 'app\src\main\assets') --min-sdk-version 26 --target-sdk-version 35 -o $unsigned $compiledRes
+if ($LASTEXITCODE -ne 0) { throw 'Resource compilation failed.' }
+& (Join-Path $toolsRoot 'aapt2.exe') link --manifest (Join-Path $projectRoot 'app\src\main\AndroidManifest.xml') -I $androidJar -A (Join-Path $projectRoot 'app\src\main\assets') --min-sdk-version 26 --target-sdk-version 35 --version-code 1 --version-name '1.0.0' -o $unsigned $compiledRes
+if ($LASTEXITCODE -ne 0) { throw 'Resource linking failed.' }
 $aligned = Join-Path $buildRoot 'aligned.apk'
 & (Join-Path $toolsRoot 'zipalign.exe') -f -p 4 $unsigned $aligned
+if ($LASTEXITCODE -ne 0) { throw 'ZIP alignment failed.' }
 $keyStore = Join-Path $projectRoot 'local-debug.keystore'
 if (-not (Test-Path -LiteralPath $keyStore)) {
   & (Join-Path $javaBin 'keytool.exe') -genkeypair -keystore $keyStore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=VERONIKA Local Dev,O=VERONIKA,C=IN'
+  if ($LASTEXITCODE -ne 0) { throw 'Keystore generation failed.' }
 }
 New-Item -ItemType Directory -Path (Join-Path $projectRoot 'artifacts') -Force | Out-Null
 $apk = Join-Path $projectRoot 'artifacts\VERONIKA-Companion-debug.apk'
 & (Join-Path $toolsRoot 'apksigner.bat') sign --ks $keyStore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out $apk $aligned
+if ($LASTEXITCODE -ne 0) { throw 'APK signing failed.' }
 Write-Output "Built APK: $apk"

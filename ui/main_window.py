@@ -103,10 +103,10 @@ class MainWindow(QMainWindow):
         self._reminder_signal.connect(self._on_reminder_due)
         self._scout_alert_signal.connect(self._on_scout_alert)
         self._stop_speech_signal.connect(self._stop_speech)
-        self._speaking_state_signal.connect(self.chat_panel.set_speaking_state)
 
         # ── Build UI ─────────────────────────────────────────
         self._setup_ui()
+        self._speaking_state_signal.connect(self.chat_panel.set_speaking_state)
         self._setup_shortcuts()
         self._setup_tray()
 
@@ -396,7 +396,9 @@ class MainWindow(QMainWindow):
                 self.orb_bridge = None
 
         # 2) Phone sync server (FastAPI on 0.0.0.0:8765)
-        if config.get("sync", "enabled", True):
+        #    Android companion is Coming Soon, so this is hard-disabled.
+        from app.config import ANDROID_COMPANION_AVAILABLE
+        if ANDROID_COMPANION_AVAILABLE and config.get("sync", "enabled", False):
             try:
                 from server.sync_server import SyncServer
                 self.sync_server = SyncServer(

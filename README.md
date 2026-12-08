@@ -4,7 +4,7 @@
 [![Python: 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg?logo=python&logoColor=white)](https://python.org)
 [![Framework: PySide6](https://img.shields.io/badge/GUI-PySide6%20%28Qt%206%29-41CD52.svg?logo=qt&logoColor=white)](https://pypi.org/project/PySide6/)
 [![Protocol: Model Context Protocol](https://img.shields.io/badge/Protocol-MCP-orange.svg)](https://modelcontextprotocol.io)
-[![Tests: 311 Passed](https://img.shields.io/badge/Tests-311%20Passed-brightgreen.svg)](tests/)
+[![Tests: 580 Passed](https://img.shields.io/badge/Tests-580%20Passed-brightgreen.svg)](tests/)
 [![Author: Swapnil Kumar](https://img.shields.io/badge/Author-Swapnil%20Kumar-blueviolet.svg)](#-author--maintainer)
 
 An open-source, production-grade autonomous desktop AI assistant and multi-agent orchestrator built with **PySide6 (Qt 6)**. VERONIKA combines multi-provider LLM intelligence (**OpenAI**, **Google Gemini**, **Groq**, **OpenRouter**, **OmniRoute**) with full **Model Context Protocol (MCP)** tool integration, multi-agent swarm execution, real-time voice and vision, persistent SQLite memory, and deep Windows automation.
@@ -47,6 +47,7 @@ An open-source, production-grade autonomous desktop AI assistant and multi-agent
 | ⚡ **Windows Automation Engine** | Sandboxed execution for app launching, file manipulation, browser navigation, and custom workflows |
 | 💾 **Persistent SQLite Memory** | Local session logging, contextual memory retrieval, notes, and timed reminder scheduling |
 | 🔒 **Enterprise-Grade Security** | Sensitive API credentials managed via **Windows Credential Manager** (`keyring`); dangerous paths blacklisted |
+| 📱 **Android Companion** | *Coming Soon* — phone pairing and cross-device sync are not part of this PC-only build |
 
 ---
 
@@ -175,6 +176,21 @@ GEMINI_API_KEY=your_gemini_api_key_here
 python main.py
 ```
 
+### 5. Building the Windows Executable (PC-only release)
+
+```powershell
+.\scripts\build-pc.ps1
+# Output: dist\VERONIKA\VERONIKA.exe (portable folder)
+```
+
+Or directly:
+
+```powershell
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm VERONIKA.spec
+```
+
+The Android companion app is **Coming Soon**; this build does not start the phone sync server.
+
 ---
 
 ## 🧪 Testing
@@ -185,7 +201,7 @@ The repository includes a comprehensive test suite covering AI providers, automa
 pytest tests/ -v
 ```
 
-All 205 tests pass cleanly in about 12 seconds.
+All 580 tests pass (2 skipped) in about 2 minutes.
 
 ---
 

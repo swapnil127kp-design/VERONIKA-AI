@@ -1,7 +1,7 @@
 # VERONIKA — Current Development Status
 
-**Date:** 2026-11-27  
-**Status:** Core Desktop, Sync, Neural Galaxy, Second Brain, Multi-Agent/Reflex, Runtime REA, Security, Integrations, Focus Mode, Hardening & Docs IMPLEMENTED & VERIFIED · Android Companion authored (APK compilation awaiting JDK + Android SDK platform-35/build-tools on host).
+**Date:** 2026-12-08  
+**Status:** Core Desktop, Sync, Neural Galaxy, Second Brain, Multi-Agent/Reflex, Runtime REA, Security, Integrations, Focus Mode, Hardening & Docs IMPLEMENTED & VERIFIED · Android Companion APK COMPILED, SIGNED & VERIFIED on host (JDK 25 JBR + SDK platform-35/build-tools 35.0.0).
 
 ## Delivered This Sprint
 1. **Continuity Engine & Master Requirements Index:** `.veronika/`, `docs/MASTER_REQUIREMENTS_INDEX.md`, `docs/CONTINUITY/*`, restored detailed `docs/RESOURCE_INTEGRATION_MAP.md`.
@@ -10,5 +10,6 @@
 4. **H.O.L.O Hands, Vision & Global Safety (`ui/assets/galaxy/holo_hands.js`, `vision/`, `automation/safety_controls.py`):** 10-gesture validator, permission-gated camera & screen watching, OCR wrapper, Global STOP kill switch.
 5. **Multi-Agent Coordinator & Reflex Intelligence (`ai/agents/`, `ai/reflex/`, `ai/provider_manager.py`):** Fast Reflex pre-router, Coordinator + 6 specialized agents (Coder, Automation, WebScout, Vision, Memory, Reviewer), recursion limit & `switch_brain()` hot-swap.
 6. **Runtime REA, Feature Adoption, Security, Integrations & Focus Mode (`ai/research/`, `ai/feature_adoption_manager.py`, `security/`, `ai/integrations/`, `ai/focus/`):** Target classifier, static JS/HTML/APK analyzer, provenance-tagged `EvidenceManager`, `ResearchMemory`, test-gated `FeatureAdoptionManager`, `ToolRegistry`, `CalendarAgent`, `NotificationManager`, `TelegramAgent`, `TelephonyManager` (`PAID_ACCESS_REQUIRED`), `FocusManager`.
-7. **Phase 10 Android Companion (`android/VERONIKA-Companion/`):** Native Java + Keystore vault + SQLite offline outbox + REST sync client + `LiveVoiceService` + hardened WebView UI + salvaged Part 7 assets with TAMCL/MIT attribution + `scripts/build-android.ps1`.
+7. **Phase 10 Android Companion (`android/VERONIKA-Companion/`):** Native Java + Keystore vault + SQLite offline outbox + REST sync client + `LiveVoiceService` + hardened WebView UI + salvaged Part 7 assets with TAMCL/MIT attribution + `scripts/build-android.ps1`. **2026-12-08:** APK built with JDK 25 (Android Studio JBR) and SDK platform-35/build-tools 35.0.0; fixed missing manifest `package` attribute, added aapt2 `--version-code/--version-name`, and hardened the script with exit-code checks for aapt2/zipalign/apksigner. Artifact: `android/VERONIKA-Companion/artifacts/VERONIKA-Companion-debug.apk` (signed, `apksigner verify` exit 0).
 8. **Phase 14 Hardening & Docs:** Login rate limiting, logout token denylist, `/api/auth/profile`, `/api/galaxy/*`, `scripts/verify.py`, `SETUP.md`, `API_REFERENCE.md`, `ANDROID_SETUP.md`, `REA_INTEGRATION.md`.
+9. **PC-Only Release Build (2026-12-08):** Installed full runtime dependencies; added `VERONIKA.spec` + `scripts/build-pc.ps1`; fixed a `MainWindow.__init__` regression (`chat_panel` connected before creation); compiled, launched and smoke-tested `dist\VERONIKA\VERONIKA.exe` (main window opens, orb bridge on :3000/:8766, no phone-sync port). Android companion marked **Coming Soon** in Settings/About, `ANDROID_COMPANION_AVAILABLE = False` hard-disables phone pairing/sync, and all 580 tests pass.

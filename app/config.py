@@ -15,6 +15,10 @@ APP_NAME = "VERONIKA AI"
 APP_VERSION = "1.0.0"
 APP_AUTHOR = "Swapnil Kumar"
 
+# Android companion app is not released yet. PC-only builds must not start
+# phone pairing / cross-device sync even if an old settings file enables it.
+ANDROID_COMPANION_AVAILABLE = False
+
 # Directories
 APP_DATA_DIR = Path(os.environ.get(
     "APPDATA", Path.home() / "AppData" / "Roaming"
@@ -108,7 +112,8 @@ DEFAULT_CONFIG = {
         "overlay": "",
     },
     "sync": {
-        "enabled": True,
+        # Android companion is Coming Soon; PC-only build ships with this off.
+        "enabled": False,
         "host": "0.0.0.0",
         "port": 8765,
         "master_token": "",

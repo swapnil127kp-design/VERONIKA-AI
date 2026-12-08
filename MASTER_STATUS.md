@@ -1,12 +1,17 @@
 # VERONIKA — MASTER STATUS REPORT
 
-**Date:** 2026-11-23 (supersedes the 06:06 UTC report)  
-**Status:** PHASE 9 REPAIRED & VERIFIED LOCALLY · PHASE 10 IS NEXT  
-**Test baseline:** `556 passed, 2 skipped` (verified this session)
+**Date:** 2026-12-08 (supersedes the 2026-11-23 report)  
+**Status:** PHASES 0–14 IMPLEMENTED · PC-ONLY EXE BUILT & SMOKE-TESTED · ANDROID COMPANION = COMING SOON  
+**Test baseline:** `580 passed, 2 skipped` (verified this session)
 
 > **Correction to the previous report:** there are no background agents running,
 > and Phases 10–14 were not auto-executing. That claim was not true. This file
 > now records only work that was actually executed and tested.
+>
+> **2026-12-08 update:** the Android companion is deferred ("Coming Soon").
+> This release is PC-only: `dist\VERONIKA\VERONIKA.exe` compiles, launches and
+> serves the orb UI; phone sync is hard-disabled. See `docs/CONTINUITY/` for the
+> current source of truth.
 
 ---
 
@@ -66,7 +71,7 @@ $env:JWT_SECRET_KEY = "<32+ random chars>"
 | Memory engine | 7 | ✅ Complete (local SQLite) |
 | PC automation & coding | 8 | ✅ Complete (permission-gated) |
 | Backend, auth, sync API | 9 | ✅ Repaired & verified this session |
-| Android companion | 10 | ⬜ Not started |
+| Android companion | 10 | ⏸ Deferred — "Coming Soon" in PC UI; source + signed APK retained for a future release |
 | Cross-device sync engine | 11 | 🟡 Backend API delivered (chat/memory/tasks); PC + Android clients not wired |
 | Vision & gesture | 12 | ⬜ Not started |
 | Multi-agent coordinator | 13 | ⬜ Queued |
@@ -114,12 +119,11 @@ $env:JWT_SECRET_KEY = "<32+ random chars>"
 
 ## NEXT ACTIONS (PRIORITY ORDER)
 
-1. **Phase 10 — Android companion vertical slice**
-   - Auth against Phase 9 API, chat screen, WebSocket sync, offline queue.
-   - Check Android SDK/JDK availability first; if absent, record the exact blocker.
-2. **Phase 11 client wiring**
-   - PC repositories call the chat/memory/task API; Android uses the same.
-   - Then verify two devices live.
+1. **PC release verification (owner)**
+   - Run `dist\VERONIKA\VERONIKA.exe` on the daily desktop; configure API keys in Settings.
+   - Optionally rebuild with `scripts/build-pc.ps1` after future changes.
+2. **Android companion — Coming Soon**
+   - Deferred by owner. Settings/About show "Coming Soon"; sync server is hard-disabled via `ANDROID_COMPANION_AVAILABLE = False`.
 3. **Phase 6/B — Neural Galaxy vertical slice**
    - Graph node/edge model in SQLite, real data from projects/tasks/memory,
      then Three.js scene fed by the graph API.
@@ -144,8 +148,8 @@ $env:JWT_SECRET_KEY = "<32+ random chars>"
 
 ```powershell
 git log --oneline -10
-.\.venv\Scripts\python.exe -m pytest tests -q   # expect 556 passed, 2 skipped
+.\.venv\Scripts\python.exe -m pytest tests -q   # expect 580 passed, 2 skipped
 ```
 
-Then start Phase 10. Do not re-do Phases 1–9; extend them.
+Then proceed with Phase 10 on-device verification. Do not re-do Phases 1–9; extend them.
 
